@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "dvector.h"
+#include <cstring>
 
 dvector f(double t,dvector s,double G,std::vector<dvector> R,double M[]);
 std::vector<dvector> runge_kutta(double h,double t,double G,std::vector<dvector> R,double M[]);
@@ -11,33 +12,52 @@ int main(){
     std::vector<dvector> R(10);
     R = cond_init();
 
-    double t=0;
-    double G=2.959122e-4;
-    double M[10]={1,1.6e-7,2.4476e-6,3.0032e-6,3.2268e-7,9.5425e-4,2.8572e-4,4.3643e-5,5.1486e-5,6.6060e-9};
-    double n = 100000;
-    double tfin=40000;
-    double h=tfin/n;
-    double r_peri[2];
-    double r;
-    double v,E,L,p;
-    double pos_peri[2];
-    double theta;
+	//definition parametres
+    double t=0; //temps
+    double G=2.959122e-4; //constante grav
+    double M[10]={1,1.6e-7,2.4476e-6,3.0032e-6,3.2268e-7,9.5425e-4,2.8572e-4,4.3643e-5,5.1486e-5,6.6060e-9}; //masses
+    double n = 3000000; //nombre de points
+    double tfin=2000000; //duree totale
+    double h=tfin/n; //pas d'iteration
+    double r_peri[2][6]; //distance perihelie 
+    double r; //distance au soleil
+    double v,E,L,p; //vitesse,energie,moment cinetique,impulsion
+    double pos_peri[2][6]; //positions x et y perihelie
+    double theta[6]; //angle avancee perihelie
+    double theta_0[6]={0,0,0,0,0,0};
+    int init_peri[6]={0,0,0,0,0,0};
+    double Rs_0[2][6];
+    double somme_t_peri[6]={0,0,0,0,0,0};
+    double somme_t_theta_peri[6]={0,0,0,0,0,0};
+    double somme_t_2_peri[6]={0,0,0,0,0,0};
+    double somme_theta_peri[6]={0,0,0,0,0,0};
+    double compteur_peri[6]={0,0,0,0,0,0};
     
-    char nom[10][20]={"soleil_10.txt","mercure_10.txt","venus_10.txt","terre_10.txt","mars_10.txt","jupiter_10.txt","saturne_10.txt","uranus_10.txt","neptune_10.txt","pluton_10.txt"};
-    FILE *position[10];
-    FILE *energie;
-    FILE *distance;
-    FILE *temps;
-    FILE *perihelie;
+    // ouverture fichiers
+   	char nom[10][20]={"soleil","mercure","venus","terre","mars","jupiter","saturne","uranus","neptune","pluton"};
+    FILE *position[10]; //10 fichier positions x,y,z, 1 par planete
+    FILE *energie; //fichier energie
+    FILE *distance; //fichier distance au soleil
+    FILE *temps; //fichier temps
+    FILE *perihelie[6]; //fichier avancee perihelie
     
     energie = fopen("energies_10.txt","w");
     distance = fopen("distance_10.txt","w");
     temps = fopen("temps_10.txt","w");
-    perihelie = fopen("perihelie.txt","w");
-
+   
+   	char chemin[100];
+	
+	//ouverture fichiers positions
     for (int i=0;i<10;i+=1){
-            position[i] = fopen(nom[i],"w");}
+    	snprintf(chemin,100,"%s_10.txt",nom[i]);
+        position[i] = fopen(chemin,"w");}
+            
+    //ouverture fichiers perihelies
+    for (int i=0;i<6;i+=1){
+    	snprintf(chemin,100,"%s_perihelie.txt",nom[i+1]);
+        perihelie[i] = fopen(chemin,"w");}
 
+	//boucle sur le temps
     for (t=0;t<tfin;t+=h){
         R=runge_kutta(h,t,G,R,M);
         E = 0;
@@ -45,19 +65,40 @@ int main(){
         L = 0;
         for (int i=0;i<10;i+=1){
             fprintf(position[i], "%lf,%lf,%lf\n", R[i][0],R[i][2],R[i][4]);
-            r = sqrt(R[i][0]*R[i][0]+R[i][2]*R[i][2]+R[i][4]*R[i][4]);
-            if (t == 0 && i == 1){
-            	r_peri[1]=r;}
-            if (t > h && i == 1){
-            	if (r > r_peri[1] && r_peri[1] < r_peri[0]){
-            	theta = atan2(pos_peri[1],pos_peri[0]);
-            	fprintf(perihelie,"%lf,%lf\n",theta,t);
+            r = sqrt(pow(R[i][0]-R[0][0],2)+pow(R[i][2]-R[0][2],2)+pow(R[i][4]-R[0][4],2));
+            
+            if (t == 0 && i < 7 && i > 0){
+            	r_peri[1][i-1]=r;}
+            	
+            if (t > h && i < 7 && i > 0){
+            	if (r > r_peri[1][i-1] && r_peri[1][i-1] < r_peri[0][i-1]){
+            	
+            	compteur_peri[i-1] += 1;
+    			
+            	theta[i-1] = atan2(pos_peri[1][i-1],pos_peri[0][i-1]);
+            	
+            	somme_t_peri[i-1]+=t;
+    			somme_t_theta_peri[i-1]+=t*theta[i-1];
+   				somme_t_2_peri[i-1]+=t*t;
+    			somme_theta_peri[i-1]+=theta[i-1];
+            	
+		        	if (theta_0[i-1] == 0){
+		        		theta_0[i-1] = theta[i-1];
+		        		init_peri[i-1] = 1;}
+		        		
+		        	double dtheta = theta[i-1] - theta_0[i-1];
+            		if (dtheta > M_PI)  dtheta -= 2.0 * M_PI;
+            		if (dtheta < -M_PI) dtheta += 2.0 * M_PI;
+            		
+            	fprintf(perihelie[i-1],"%lf,%lf\n",dtheta,t);
             	}}
-            if (t > 0 && i == 1){
-            	r_peri[0] = r_peri[1];
-            	r_peri[1] = r;
-            	pos_peri[0]=R[i][0]-R[0][0];
-            	pos_peri[1]=R[i][2]-R[0][2];}
+            	
+            if (t > 0 && i < 7 && i > 0){
+            		
+            	r_peri[0][i-1] = r_peri[1][i-1];
+            	r_peri[1][i-1] = r;
+            	pos_peri[0][i-1]=R[i][0]-R[0][0];
+            	pos_peri[1][i-1]=R[i][2]-R[0][1];}
             
             
             
@@ -76,9 +117,17 @@ int main(){
     
     for (int i=0;i<10;i+=1){
             fclose(position[i]);}
+            
+    for (int i=0;i<6;i+=1){
+            fclose(perihelie[i]);}
+            
     fclose(energie);
     fclose(distance);
     fclose(temps);
+    
+    for (int i=0;i<6;i+=1){
+	printf("derive moyenne de %s : %lf\n",nom[i+1],206265*365*(compteur_peri[i]*somme_t_theta_peri[i]-somme_t_peri[i]*somme_theta_peri[i])/(compteur_peri[i]*somme_t_2_peri[i]-pow(somme_t_peri[i],2)));
+	}
 }
 
 dvector f(double t,dvector s,double G,std::vector<dvector> R,double M[]){
